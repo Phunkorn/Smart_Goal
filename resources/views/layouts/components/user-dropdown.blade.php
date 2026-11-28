@@ -1,22 +1,19 @@
 {{--
-    ปุ่มบัญชีบน Topbar ใช้ Shared Portrait แสดงรูปและกรอบที่เลือก โดยคงขนาดปุ่มเดิม
+    ปุ่มบัญชีบน Topbar แสดงเฉพาะ avatar โดยไม่โหลดกรอบโปรไฟล์ และคงขนาดปุ่มเดิม
     ชื่อและบทบาท/แผนกอยู่ในหน้าตั้งค่าบัญชี (settings/components/account-modals) และบรรทัด "เข้าสู่ระบบในชื่อ"
     ของเมนูนี้ — ชื่อสำหรับ screen reader มาจาก aria-label ของปุ่มกับบรรทัดนั้น
 --}}
 <div class="dropdown topbar-account">
     <button type="button" class="topbar-account__trigger" id="topbarAccountTrigger" data-bs-toggle="dropdown" data-bs-display="static"
         aria-expanded="false" aria-label="เมนูบัญชีผู้ใช้" aria-controls="topbarAccountMenu">
-        <x-profile-portrait :frame="$currentUser->avatar_frame ? $currentUser->avatarFrame : null"
-            class="topbar-account__portrait" :data-profile-user="$currentUser->id">
-            <span class="topbar-account__avatar" data-account-avatar>
-                <span data-account-avatar-content>
-                    @if($currentUser->profile_image)
-                        <span>{{ mb_substr($currentUser->name, 0, 2) }}</span>
-                    @endif
-                    @include('components.user-avatar-content', ['user' => $currentUser, 'avatarLength' => 2])
-                </span>
+        <span class="topbar-account__avatar" data-account-avatar>
+            <span data-account-avatar-content>
+                @if($currentUser->profile_image)
+                    <span>{{ mb_substr($currentUser->name, 0, 2) }}</span>
+                @endif
+                @include('components.user-avatar-content', ['user' => $currentUser, 'avatarLength' => 2])
             </span>
-        </x-profile-portrait>
+        </span>
     </button>
     <ul class="dropdown-menu dropdown-menu-end topbar-slide-menu topbar-account__menu" id="topbarAccountMenu" aria-labelledby="topbarAccountTrigger">
         <li class="topbar-account__header">เข้าสู่ระบบในชื่อ <strong>{{ $currentUser->username }}</strong></li>

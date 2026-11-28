@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Models\WorkOrder;
 use App\Services\TaskCommentService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class RealtimeSyncTest extends TestCase
@@ -68,6 +69,32 @@ class RealtimeSyncTest extends TestCase
             ->assertJsonPath('events.0.task_id', $task->job_id)
             ->assertJsonPath('events.0.comment.author', $author->name)
             ->assertJsonPath('events.0.comment.note', 'อัปเดตแบบเรียลไทม์');
+    }
+
+    public function test_receipt_poll_keeps_the_payload_without_loading_comment_bodies_or_attachments(): void
+    {
+        $user = $this->user();
+        $task = WorkOrder::create([
+            'user_id' => $user->id, 'created_by' => $user->id, 'leader_user_id' => $user->id,
+            'job_topic' => 'Receipt fixture', 'job_priority' => 2, 'job_status' => 2,
+            'approval_status' => 'approved', 'job_start_at' => now()->subDay(), 'job_due_at' => now()->addDay(),
+        ]);
+        $comment = $task->updates()->create(['user_id' => $user->id, 'note' => str_repeat('Private body ', 100), 'is_comment' => true]);
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        try {
+            $this->actingAs($user)->getJson(route('realtime.sync', ['after' => 0, 'task_id' => $task->job_id]))
+                ->assertOk()->assertJsonPath('comment_receipts.task_id', $task->job_id)
+                ->assertJsonPath('comment_receipts.receipts.'.$comment->id, []);
+            $queries = collect(DB::getQueryLog())->pluck('query');
+            $this->assertFalse($queries->contains(fn ($query) => str_contains($query, 'work_order_update_attachments')));
+            $updateQuery = $queries->first(fn ($query) => str_contains($query, 'from "work_order_updates"') && ! str_contains($query, 'where 0 = 1'));
+            $this->assertNotNull($updateQuery);
+            $this->assertStringNotContainsString('select *', $updateQuery);
+            $this->assertStringNotContainsString('"note"', $updateQuery);
+        } finally {
+            DB::disableQueryLog();
+        }
     }
 
     private function user(string $role = 'user'): User

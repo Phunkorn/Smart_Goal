@@ -33,7 +33,7 @@ export function swapDeskRegions(page, html) {
     for (const selector of REGIONS) {
         const current = page.querySelector(selector);
         const replacement = incoming.querySelector(`[data-ticket-list] ${selector}`);
-        if (current && replacement) current.replaceWith(doc.importNode(replacement, true));
+        if (current && replacement && !current.isEqualNode(replacement)) current.replaceWith(doc.importNode(replacement, true));
     }
 
     return true;

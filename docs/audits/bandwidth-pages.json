@@ -1,0 +1,60 @@
+{
+  "environment": "Isolated SQLite + PHP development HTTP server; 25 concurrent clients, server serializes requests; not shared-hosting capacity.",
+  "clients": 25,
+  "animatedFrameLoaded": true,
+  "reducedMotionUsesPosters": true,
+  "browserPages": [
+    {
+      "path": "/my-tasks",
+      "title": "งานของฉัน | Smart Goal",
+      "readyState": "interactive",
+      "settingsReady": "true",
+      "frameSamples": [],
+      "shell": true,
+      "overflow": false,
+      "avatars": 27,
+      "brokenAvatars": 0,
+      "frames": 0,
+      "brokenFrames": 0,
+      "width": 1440
+    },
+    {
+      "path": "/my-tasks",
+      "title": "งานของฉัน | Smart Goal",
+      "readyState": "interactive",
+      "settingsReady": "true",
+      "frameSamples": [],
+      "shell": true,
+      "overflow": false,
+      "avatars": 27,
+      "brokenAvatars": 0,
+      "frames": 0,
+      "brokenFrames": 0,
+      "width": 390
+    },
+    {
+      "path": "/work-board/departments/1",
+      "title": "ทีม Performance fixture | Smart Goal",
+      "readyState": "interactive",
+      "settingsReady": "true",
+      "frameSamples": [
+        {
+          "slug": "space-cat",
+          "asset": "animated/space-cat-motion.webp"
+        },
+        {
+          "slug": "tech-armor",
+          "asset": "static/tech-armor.webp"
+        }
+      ],
+      "shell": true,
+      "overflow": false,
+      "avatars": 24,
+      "brokenAvatars": 0,
+      "frames": 4,
+      "brokenFrames": 0,
+      "width": 1440
+    }
+  ],
+  "browserExceptions": []
+}

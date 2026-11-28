@@ -20,11 +20,13 @@ const escapeSelector = (root, value) => root.defaultView.CSS?.escape
 export function updateNotificationCount(root, count) {
     const value = Math.max(0, Number(count) || 0);
     root.querySelectorAll('[data-notification-count]').forEach((badge) => {
-        badge.textContent = value > 99 ? '99+' : String(value);
-        badge.hidden = value === 0;
+        const label = value > 99 ? '99+' : String(value);
+        if (badge.textContent !== label) badge.textContent = label;
+        if (badge.hidden !== (value === 0)) badge.hidden = value === 0;
     });
     root.querySelectorAll('[data-notification-summary]').forEach((summary) => {
-        summary.textContent = `${value} รายการ`;
+        const label = `${value} รายการ`;
+        if (summary.textContent !== label) summary.textContent = label;
         summary.classList.toggle('amber', value > 0);
         summary.classList.toggle('gray', value === 0);
     });
@@ -171,7 +173,7 @@ export function initializeRealtimeSync(
             const payload = await response.json();
             applyRealtimePayload(root, payload, seen);
             cursor = Math.max(cursor, Number(payload.cursor) || cursor);
-            shell.dataset.realtimeCursor = String(cursor);
+            if (shell.dataset.realtimeCursor !== String(cursor)) shell.dataset.realtimeCursor = String(cursor);
             delay = ACTIVE_INTERVAL;
             schedule(payload.has_more ? 0 : delay);
         } catch (_) {

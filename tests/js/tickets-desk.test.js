@@ -4,6 +4,20 @@ import test from 'node:test';
 import {AUTO_REFRESH_INTERVAL, initTicketDesk, swapDeskRegions} from '../../resources/js/pages/tickets/desk.js';
 import {click, mountDom} from './helpers/dom.js';
 
+test('an unchanged desk refresh keeps existing regions and image nodes', () => {
+    const ui = mountDom(deskMarkup());
+    try {
+        const page = ui.document.querySelector('[data-ticket-list]');
+        const queue = page.querySelector('[data-ticket-queue-results]');
+        const observer = new ui.window.MutationObserver(() => {});
+        observer.observe(queue, {subtree: true, childList: true, attributes: true});
+        assert.equal(swapDeskRegions(page, deskMarkup()), true);
+        assert.equal(page.querySelector('[data-ticket-queue-results]'), queue);
+        assert.equal(observer.takeRecords().length, 0);
+        observer.disconnect();
+    } finally { ui.cleanup(); }
+});
+
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 
 /** hook ชุดเดียวกับ tickets/index + components/overview, queue, claim-actions, preview-modal */

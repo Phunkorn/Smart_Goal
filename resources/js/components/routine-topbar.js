@@ -21,12 +21,16 @@ export function initRoutineTopbar({doc = document, fetchImpl = globalThis.fetch}
             if (destroyed || away) return;
             const total = Number(attention.total || 0);
             const count = root.querySelector('[data-routine-count]');
-            if (count) { count.textContent = String(total); count.hidden = total === 0; }
+            if (count) {
+                if (count.textContent !== String(total)) count.textContent = String(total);
+                if (count.hidden !== (total === 0)) count.hidden = total === 0;
+            }
             const totalText = root.querySelector('[data-routine-total]');
-            if (totalText) totalText.textContent = `${total} รายการ`;
+            if (totalText && totalText.textContent !== `${total} รายการ`) totalText.textContent = `${total} รายการ`;
             [['waiting', 'waiting'], ['running', 'running'], ['overdue', 'overdue']].forEach(([key, selector]) => {
                 const node = root.querySelector(`[data-routine-${selector}]`);
-                if (node) node.textContent = String(attention[key] || 0);
+                const label = String(attention[key] || 0);
+                if (node && node.textContent !== label) node.textContent = label;
             });
         } catch {
             // การเช็กสถานะเป็น progressive enhancement หน้าอื่นต้องทำงานต่อได้เมื่อเครือข่ายหลุด

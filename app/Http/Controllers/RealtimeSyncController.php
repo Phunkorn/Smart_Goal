@@ -19,7 +19,8 @@ class RealtimeSyncController extends Controller
 
         $payload = $notifications->syncFeed($request->user(), (int) $validated['after']);
         $task = isset($validated['task_id'])
-            ? WorkOrder::with(['collaborators', 'updates.user', 'updates.attachments'])->find($validated['task_id'])
+            // Receipts need comment IDs/authors only, never message bodies or attachments.
+            ? WorkOrder::with(['collaborators', 'updates:id,work_order_id,user_id,is_comment'])->find($validated['task_id'])
             : null;
         $payload['comment_receipts'] = $task && $request->user()->can('viewComments', $task)
             ? ['task_id' => $task->job_id, 'receipts' => $presenter->receipts($task)]

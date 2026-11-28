@@ -2,6 +2,7 @@ import {taskStateStore} from './task-state-store.js';
 import {canComposeComment, commentDeepLink, extractMentionIds, filterMentionCandidates, insertMention, mentionQueryAt, mentionsEveryone, prependComment, shouldMarkCommentsRead, shouldRevealComments, shouldSubmitOnEnter, splitMentionSegments, withoutTaskDeepLink} from './task-comments-model.js';
 import {modalStack} from '../../components/modal-stack.js';
 import {shouldSendUpdate} from './task-workspace-model.js';
+import {reconcileTimelineItems} from './task-timeline-renderer.js';
 
 (() => {
     const root = document.querySelector('[data-workspace]');
@@ -36,6 +37,7 @@ import {shouldSendUpdate} from './task-workspace-model.js';
     let composeVersion = 0;
     const sending = new Set();
     const historyRequests = {};
+    const historyFlights = {};
     const revisions = {};
     const readThrough = {};
     const pinRequests = {};
@@ -92,7 +94,7 @@ import {shouldSendUpdate} from './task-workspace-model.js';
     const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
     }[character]));
-    const readerAvatar = (reader) => `<span class="task-timeline-reader" title="${escapeHtml(`${reader.name} อ่านแล้ว${reader.read_at ? ` · ${reader.read_at}` : ''}`)}">${reader.avatar_url ? `<img src="${escapeHtml(reader.avatar_url)}" alt="">` : escapeHtml(Array.from(reader.name || '?')[0] || '?')}</span>`;
+    const readerAvatar = (reader) => `<span class="task-timeline-reader" data-reader-id="${escapeHtml(reader.id)}" title="${escapeHtml(`${reader.name} อ่านแล้ว${reader.read_at ? ` · ${reader.read_at}` : ''}`)}">${reader.avatar_url ? `<img src="${escapeHtml(reader.avatar_url)}" alt="">` : escapeHtml(Array.from(reader.name || '?')[0] || '?')}</span>`;
     const readReceipts = (item) => {
         const readers = Array.isArray(item.readers) ? item.readers : [];
         if (!readers.length) return '';
@@ -223,7 +225,8 @@ import {shouldSendUpdate} from './task-workspace-model.js';
             button.classList.toggle('active', active);
             button.setAttribute('aria-selected', String(active));
         });
-        items.innerHTML = visibleEntries.map(entry).join('') || `<p class="task-timeline-empty">${emptyLabel()}</p>`;
+        reconcileTimelineItems(items, visibleEntries.map((item, index) => ({id: item.id ?? `activity-${index}`, html: entry(item)})),
+            `${taskId}:${tab}`, `<p class="task-timeline-empty">${emptyLabel()}</p>`);
         if (tab === 'updates') {
             if (scroll === 'bottom') {
                 items.scrollTop = items.scrollHeight;
@@ -288,8 +291,15 @@ import {shouldSendUpdate} from './task-workspace-model.js';
     const reconcileHistory = async (id, shouldRead = false, scroll = 'preserve') => {
         const url = management[id]?.comments_history_url;
         if (!url) { if (shouldRead) markRead(id); return; }
-        const request = historyRequests[id] = (historyRequests[id] || 0) + 1;
         const revision = revisions[id] || 0;
+        const pending = historyFlights[id];
+        if (pending?.revision === revision) {
+            pending.shouldRead ||= shouldRead;
+            pending.scroll = scroll;
+            return;
+        }
+        const flight = historyFlights[id] = {revision, shouldRead, scroll};
+        const request = historyRequests[id] = (historyRequests[id] || 0) + 1;
         try {
             const response = await fetch(url, {headers: {'Accept': 'application/json'}, cache: 'no-store'});
             if (!response.ok) return;
@@ -297,7 +307,7 @@ import {shouldSendUpdate} from './task-workspace-model.js';
             if (historyRequests[id] !== request || String(payload.task_id) !== id || !Array.isArray(payload.comments)) return;
             // A send, realtime event or pin changed this task after the GET started.
             if ((revisions[id] || 0) !== revision) {
-                if (isViewing(id)) reconcileHistory(id, shouldRead, scroll);
+                if (isViewing(id)) reconcileHistory(id, flight.shouldRead, flight.scroll);
                 return;
             }
             payload.comments.forEach((comment) => prependComment(timeline, id, comment));
@@ -306,11 +316,13 @@ import {shouldSendUpdate} from './task-workspace-model.js';
             if (management[id]) management[id].unread_comments = commentsFor(id).filter((item) => Number(item.id) > readThrough[id] && !item.is_mine).length;
             syncBadges(id);
             if (isViewing(id)) {
-                render({scroll});
-                if (shouldRead) markRead(id);
+                render({scroll: flight.scroll});
+                if (flight.shouldRead) markRead(id);
             }
         } catch (_) {
             // A failed refresh must never erase the page-load history.
+        } finally {
+            if (historyFlights[id] === flight) delete historyFlights[id];
         }
     };
 
@@ -371,15 +383,6 @@ import {shouldSendUpdate} from './task-workspace-model.js';
 
     const receiptsKey = (readers) => JSON.stringify(Array.isArray(readers) ? readers : []);
 
-    const patchReceipts = (item) => {
-        const content = panel.querySelector(`[data-comment-id="${CSS.escape(String(item.id))}"] .task-timeline-entry__content`);
-        if (!content) return;
-
-        content.querySelector('.task-timeline-entry__readers')?.remove();
-        // entry() วางแถวคนอ่านไว้ท้ายสุดของ content เสมอ
-        content.insertAdjacentHTML('beforeend', readReceipts(item));
-    };
-
     /*
      * วาดเฉพาะแถว "อ่านแล้ว" ของฟองที่รายชื่อคนอ่านเปลี่ยนจริง
      *
@@ -406,7 +409,7 @@ import {shouldSendUpdate} from './task-workspace-model.js';
         const items = panel.querySelector('[data-timeline-items]');
         const followLatest = isNearBottom(items);
         const heightBefore = items.scrollHeight;
-        changed.forEach(patchReceipts);
+        render();
         // แถวคนอ่านเพิ่มความสูงใต้ฟอง คนที่อยู่ท้ายรายการอยู่แล้วต้องยังเห็นข้อความล่าสุดครบ
         if (followLatest && items.scrollHeight > heightBefore) items.scrollTop = items.scrollHeight;
     };

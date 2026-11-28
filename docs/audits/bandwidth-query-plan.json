@@ -1,0 +1,14 @@
+{
+    "comments": 100,
+    "before": {
+        "queries": 6,
+        "elapsedMs": 10.7998,
+        "loadedAttributeBytes": 222393
+    },
+    "after": {
+        "queries": 4,
+        "elapsedMs": 3.5743,
+        "loadedAttributeBytes": 5793
+    },
+    "sameReceipts": true
+}

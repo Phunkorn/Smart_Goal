@@ -1,0 +1,8 @@
+{
+  "syntax": "passed",
+  "fingerprintCacheControl": "public, max-age=31536000, immutable",
+  "vary": "Accept-Encoding",
+  "cssUncompressedBytes": 69343,
+  "cssGzipBytes": 12550,
+  "originalImageBytesUnchanged": true
+}

@@ -1,0 +1,60 @@
+{
+  "environment": "Isolated SQLite + PHP development HTTP server; 25 concurrent clients, server serializes requests; not shared-hosting capacity.",
+  "clients": 25,
+  "coldProfiles": {
+    "requests": 25,
+    "bodyBytes": 434600,
+    "statuses": {
+      "200": 25
+    },
+    "medianTtfbMs": 3134.82
+  },
+  "warmProfiles": {
+    "requests": 25,
+    "bodyBytes": 0,
+    "statuses": {
+      "304": 25
+    },
+    "medianTtfbMs": 2993.57
+  },
+  "crossAccountValidatorStatus": 200,
+  "realtime": {
+    "requests": 75,
+    "bodyBytes": 76761,
+    "statuses": {
+      "200": 75
+    },
+    "medianTtfbMs": 3350.22
+  },
+  "cacheControl": "must-revalidate, no-cache, private",
+  "browserPages": [
+    {
+      "path": "/my-tasks",
+      "title": "งานของฉัน | Smart Goal",
+      "overflow": false,
+      "avatars": 27,
+      "brokenAvatars": 0,
+      "frames": 0,
+      "width": 1440
+    },
+    {
+      "path": "/my-tasks",
+      "title": "งานของฉัน | Smart Goal",
+      "overflow": false,
+      "avatars": 27,
+      "brokenAvatars": 0,
+      "frames": 0,
+      "width": 390
+    },
+    {
+      "path": "/work-board",
+      "title": "บอร์ดทุกแผนก | Smart Goal",
+      "overflow": false,
+      "avatars": 1,
+      "brokenAvatars": 0,
+      "frames": 0,
+      "width": 1440
+    }
+  ],
+  "browserExceptions": []
+}

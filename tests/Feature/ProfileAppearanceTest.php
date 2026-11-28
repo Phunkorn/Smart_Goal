@@ -40,9 +40,7 @@ class ProfileAppearanceTest extends TestCase
             $queries = DB::getQueryLog();
             DB::disableQueryLog();
             $frameQueries = array_values(array_filter($queries, fn ($query) => str_contains($query['query'], 'profile_frames')));
-            $this->assertCount(1, $frameQueries);
-            $this->assertSame(['crystal-energy'], $frameQueries[0]['bindings']);
-            $this->assertStringContainsString('limit 1', $frameQueries[0]['query']);
+            $this->assertCount(0, $frameQueries);
             $this->assertStringNotContainsString('id="settingsAppearanceModal"', $html);
             $this->assertStringContainsString('data-account-open="settingsAppearanceModal"', $html);
             $this->assertStringNotContainsString('data-frame-option', $html);
@@ -58,23 +56,22 @@ class ProfileAppearanceTest extends TestCase
         }
     }
 
-    public function test_topbar_loads_only_the_selected_frame_once_and_reuses_the_relation(): void
+    public function test_topbar_shows_only_the_avatar_without_loading_the_selected_frame(): void
     {
         foreach ([null, 'gold', 'rainbow-cloud', 'star-orbit', 'enchanted-forest', 'fantasy-ring'] as $slug) {
             $user = User::factory()->create(['avatar_frame' => $slug]);
             DB::flushQueryLog();
             DB::enableQueryLog();
             $html = view('layouts.components.user-dropdown', ['currentUser' => $user])->render();
-            // Rendering again in the same request must reuse Eloquent's loaded relation.
+            // Repeated renders must not load the frame relation either.
             view('layouts.components.user-dropdown', ['currentUser' => $user])->render();
             $queries = array_values(array_filter(DB::getQueryLog(), fn ($query) => str_contains($query['query'], 'profile_frames')));
             DB::disableQueryLog();
-            $this->assertCount($slug ? 1 : 0, $queries);
-            if ($slug) {
-                $this->assertSame([$slug], $queries[0]['bindings']);
-                $this->assertStringContainsString('limit 1', $queries[0]['query']);
-            }
-            $this->assertStringContainsString('data-profile-frame="'.($slug ?? 'none').'"', $html);
+            $this->assertCount(0, $queries);
+            $this->assertFalse($user->relationLoaded('avatarFrame'));
+            $this->assertSame($slug, $user->fresh()->avatar_frame);
+            $this->assertStringNotContainsString('data-profile-frame', $html);
+            $this->assertStringNotContainsString('sg-profile-portrait', $html);
             $this->assertStringContainsString('data-account-avatar-content', $html);
             $this->assertStringNotContainsString('data-profile-cover', $html);
             $this->assertStringNotContainsString('data-frame-option', $html);
@@ -103,9 +100,11 @@ class ProfileAppearanceTest extends TestCase
             $this->actingAs($user)->patchJson(route('settings.appearance.update'), ['avatar_frame' => $frame->slug])
                 ->assertOk()->assertJsonPath('appearance.avatar_frame', $frame->slug);
             $this->actingAs($user->fresh())->get(route('settings.index'))->assertOk()
-                ->assertSee('data-profile-frame="'.$slug.'"', false)
-                ->assertSee('data-profile-frame-asset="'.$frame->asset_path.'"', false)
-                ->assertSee('data-profile-frame-poster="'.$frame->preview_path.'"', false);
+                ->assertDontSee('data-profile-frame', false);
+            $appearance = $this->getJson(route('settings.appearance.show'))->assertOk()->json('html');
+            $this->assertStringContainsString('data-profile-frame="'.$slug.'"', $appearance);
+            $this->assertStringContainsString('data-profile-frame-asset="'.$frame->asset_path.'"', $appearance);
+            $this->assertStringContainsString('data-profile-frame-poster="'.$frame->preview_path.'"', $appearance);
         }
     }
 

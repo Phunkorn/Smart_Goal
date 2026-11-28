@@ -117,9 +117,10 @@ const workspaceDialogLayer = {customClass: {container: 'task-workspace-dialog'}}
         if (!assigneeAvatar) return;
         const url = owner?.avatar_url || '';
         assigneeAvatar.classList.toggle('has-avatar', Boolean(url));
+        if (assigneeAvatar.querySelector('img')?.getAttribute('src') === url) return;
 
         if (!url) {
-            assigneeAvatar.replaceChildren(...(assigneeFallbackIcon ? [assigneeFallbackIcon.cloneNode(true)] : []));
+            if (!assigneeAvatar.querySelector('i')) assigneeAvatar.replaceChildren(...(assigneeFallbackIcon ? [assigneeFallbackIcon.cloneNode(true)] : []));
             return;
         }
 

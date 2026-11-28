@@ -209,15 +209,44 @@ test('a timeline response for task 7 never renders inside task 8', async (t) => 
     assert.doesNotMatch(content(ui), /Eight own/);
 });
 
-test('an older GET cannot overwrite a newer GET for the same task', async (t) => {
+test('opening the same unchanged task rapidly shares its pending history request and still marks it read', async (t) => {
     const pending = [];
     const ui = await reconciliationUI(t, () => new Promise((resolve) => pending.push(resolve)));
     click(ui.boardTitleFor(7));
     click(ui.taskModal.querySelector('[data-timeline-tab="updates"]'));
-    pending[1](history(7, [syntheticComment(70, 'Current', {pinned: true})])); await flush();
-    pending[0](history(7, [syntheticComment(70, 'Old response', {pinned: false})])); await flush();
-    assert.match(content(ui), /Current/); assert.doesNotMatch(content(ui), /Old response/);
+    assert.equal(pending.length, 1);
+    pending[0](history(7, [syntheticComment(70, 'Current', {pinned: true})])); await flush();
+    assert.match(content(ui), /Current/);
+    assert.equal(pending.length, 2, 'explicit read follows the shared GET');
     assert.equal(ui.pinnedBanner().hidden, false);
+});
+
+test('new messages, changed receipts and pins retain existing avatar and attachment nodes', async (t) => {
+    const comment = syntheticComment(70, 'Original', {avatar_url: '/media/profile-images/1', images: [{id: 3, url: '/media/comments/3', name: 'original.png'}]});
+    const ui = await reconciliationUI(t, async (url, options = {}) => options.method === 'POST'
+        ? ok({task_id: 7, unread_comments: 0}) : history(7, [comment]), {'7': {updates: [comment]}});
+    click(ui.boardTitleFor(7)); await flush();
+    const article = ui.document.querySelector('[data-comment-id="70"]');
+    const images = [...article.querySelectorAll('img')];
+    ui.document.dispatchEvent(new ui.window.CustomEvent('smartgoal:realtime-notification', {detail: {category: 'comment', task_id: 7, comment: syntheticComment(71, 'New')}}));
+    await flush();
+    const receipt = (readers) => ui.document.dispatchEvent(new ui.window.CustomEvent('smartgoal:comment-receipts', {detail: {task_id: 7, receipts: {'70': readers}}}));
+    const reader = {id: 2, name: 'Reader', avatar_url: '/media/profile-images/2'};
+    receipt([reader]);
+    const readerImage = article.querySelector('[data-reader-id="2"] img');
+    receipt([reader, {id: 3, name: 'Other'}]);
+    assert.equal(article, ui.document.querySelector('[data-comment-id="70"]'));
+    assert.deepEqual([...article.querySelectorAll('.task-timeline-entry__avatar img, [data-comment-images] img')], images);
+    assert.equal(article.querySelector('[data-reader-id="2"] img'), readerImage);
+});
+
+test('activity entries without IDs all survive incremental rendering', async (t) => {
+    const ui = await timelineUI(t, () => Promise.resolve(timelinePayload(7, [], [activityEntry('First'), activityEntry('Second')])));
+    click(ui.boardTitleFor(7)); await flush();
+    click(ui.taskModal.querySelector('[data-timeline-tab="activity"]'));
+    assert.match(content(ui), /First/);
+    assert.match(content(ui), /Second/);
+    assert.equal(ui.document.querySelectorAll('[data-timeline-items] article').length, 2);
 });
 
 test('a send completing after closing the modal cannot reopen it', async (t) => {

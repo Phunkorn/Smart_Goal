@@ -60,6 +60,20 @@ test('zero unread notifications hide every persistent badge', () => {
     assert.equal(ui.window.document.querySelector('[data-notification-summary]').textContent, '0 รายการ');
 });
 
+test('unchanged empty sync rounds do not mutate notification badges', async () => {
+    const ui = dom();
+    const doc = ui.window.document;
+    updateNotificationCount(doc, 0);
+    const mutations = [];
+    const observer = new ui.window.MutationObserver((records) => mutations.push(...records));
+    observer.observe(doc.body, {subtree: true, attributes: true, childList: true, characterData: true});
+    for (let i = 0; i < 10; i++) applyRealtimePayload(doc, {unread_count: 0, events: []});
+    await new Promise((done) => setImmediate(done));
+    observer.disconnect();
+    assert.equal(mutations.length, 0);
+    ui.window.close();
+});
+
 test('poll uses the current cursor and advances it from the response', async () => {
     const ui = dom();
     ui.window.document.body.dataset.realtimeTaskId = '7';
