@@ -1,7 +1,7 @@
 // Concurrent authenticated HTTP requests against the real Laravel routes in an isolated SQLite fixture.
 import {spawn, spawnSync} from 'node:child_process';
 import {createServer} from 'node:net';
-import {mkdtempSync, mkdirSync, writeFileSync, readFileSync} from 'node:fs';
+import {mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync} from 'node:fs';
 import {rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
@@ -9,12 +9,16 @@ import {localChromium} from './chromium.mjs';
 const root = resolve(import.meta.dirname, '../..');
 const output = resolve(process.argv[2] || 'docs/audits/bandwidth-laravel-http.json');
 const browserOnly = process.argv.includes('--browser-only');
+const reporterQa = process.argv.includes('--reporter');
 const directory = mkdtempSync(join(tmpdir(), 'smartgoal-http-'));
 for (const part of ['storage/framework/cache', 'storage/framework/views', 'storage/logs', 'sessions', 'views', 'media/public', 'media/private']) mkdirSync(join(directory, part), {recursive: true});
 writeFileSync(join(directory, 'database.sqlite'), '');
-const env = {...process.env, SMARTGOAL_PERF_DIRECTORY: directory, APP_ENV: 'testing'};
+const env = {...process.env, SMARTGOAL_PERF_DIRECTORY: directory, SMARTGOAL_PERF_REPORTER: reporterQa ? '1' : '', APP_ENV: 'testing'};
 const setup = spawnSync('php', ['tests/performance/laravel-fixture.php', 'prepare'], {cwd: root, env, encoding: 'utf8', timeout: 60000, windowsHide: true});
-if (setup.status !== 0) throw new Error(setup.stdout + setup.stderr);
+if (setup.status !== 0 || !existsSync(join(directory, 'users.json'))) {
+    await rm(directory, {recursive: true, force: true});
+    throw new Error(setup.stdout + setup.stderr || 'Fixture preparation did not finish');
+}
 const users = JSON.parse(readFileSync(join(directory, 'users.json'), 'utf8'));
 const probe = createServer();
 await new Promise((done) => probe.listen(0, '127.0.0.1', done));
@@ -26,7 +30,7 @@ let serverLog = '';
 server.stderr.on('data', (chunk) => { serverLog = (serverLog + chunk).slice(-3000); });
 console.log('Prepared isolated fixture; starting local HTTP server.');
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
-const metrics = {environment: 'Isolated SQLite + PHP development HTTP server; 25 concurrent clients, server serializes requests; not shared-hosting capacity.', clients: users.length};
+const metrics = {environment: reporterQa ? 'Isolated SQLite + PHP development HTTP server; reporter browser QA only, one authenticated account.' : 'Isolated SQLite + PHP development HTTP server; 25 concurrent clients, server serializes requests; not shared-hosting capacity.', clients: users.length};
 const clients = users.map((user) => {
     const cookies = new Map();
     return {user, cookieHeader: () => [...cookies].map(([key, value]) => `${key}=${value}`).join('; '), async request(path, options = {}) {
@@ -46,7 +50,7 @@ try {
         await wait(100);
     }
     if (!ready) throw new Error('Local Laravel server unavailable: ' + serverLog);
-    console.log('Authenticating 25 fixture accounts.');
+    console.log(`Authenticating ${browserOnly ? 1 : clients.length} fixture accounts.`);
     await Promise.all((browserOnly ? clients.slice(3, 4) : clients).map(async (client) => {
         const login = await client.request('/login');
         const token = login.body.match(/name="_token" value="([^"]+)"/)?.[1];
@@ -76,27 +80,38 @@ try {
         const browser = await localChromium(origin + '/login');
         try {
             await browser.send('Network.enable');
+            if (reporterQa) {
+                await browser.send('Page.enable');
+                await browser.send('Page.addScriptToEvaluateOnNewDocument', {source: readFileSync(join(root, 'tests/performance/tickets-reporter-scenario.js'), 'utf8')});
+            }
             for (const pair of clients[3].cookieHeader().split('; ')) {
                 const at = pair.indexOf('=');
                 await browser.send('Network.setCookie', {name: pair.slice(0, at), value: pair.slice(at + 1), url: origin});
             }
             const pages = [];
-            for (const [path, width] of [['/my-tasks?view=board', 1440], ['/my-tasks?view=board', 390], [`/work-board/departments/${users[3].departmentId}`, 1440]]) {
+            const paths = reporterQa ? [['/tickets', 1440], ['/tickets', 390]] : [['/my-tasks?view=board', 1440], ['/my-tasks?view=board', 390], [`/work-board/departments/${users[3].departmentId}`, 1440]];
+            for (const [path, width] of paths) {
                 await browser.send('Emulation.setDeviceMetricsOverride', {width, height: 900, deviceScaleFactor: 1, mobile: width < 600});
                 await browser.send('Page.navigate', {url: origin + path});
                 await wait(4000);
                 for (let i = 0; i < 30; i++) {
-                    const ready = await browser.evaluate(`document.querySelector('[data-settings-page]')?.dataset.accountReady === 'true' && (${!path.startsWith('/work-board/')} || !!document.querySelector('[data-profile-frame-overlay][src]'))`);
+                    const ready = await browser.evaluate(reporterQa
+                        ? `document.querySelector('[data-ticket-reporter]')?.dataset.ticketReporterReady === 'true' && !!window.bootstrap?.Modal`
+                        : `document.querySelector('[data-settings-page]')?.dataset.accountReady === 'true' && (${!path.startsWith('/work-board/')} || !!document.querySelector('[data-profile-frame-overlay][src]'))`);
                     if (ready) break;
                     await wait(500);
                 }
                 const state = await browser.evaluate(`({path: location.pathname, title: document.title, readyState: document.readyState, settingsReady: document.querySelector('[data-settings-page]')?.dataset.accountReady, frameSamples: [...document.querySelectorAll('[data-profile-frame]')].slice(0,2).map(p => ({slug:p.dataset.profileFrame, asset:p.dataset.profileFrameAsset})), shell: !!document.querySelector('.topbar'), overflow: document.documentElement.scrollWidth > innerWidth, avatars: document.querySelectorAll('img[src*="/media/profile-images/"]').length, brokenAvatars: [...document.querySelectorAll('img[src*="/media/profile-images/"]')].filter(i => i.complete && i.naturalWidth === 0).length, frames: document.querySelectorAll('[data-profile-frame-overlay][src]').length, brokenFrames: [...document.querySelectorAll('[data-profile-frame-overlay][src]')].filter(i => i.complete && i.naturalWidth === 0).length})`);
                 const screenshot = await browser.send('Page.captureScreenshot', {format: 'png'});
-                const name = path.startsWith('/my-tasks') ? `mytasks-${width}` : 'work-board';
+                const name = reporterQa ? `tickets-reporter-${width}` : path.startsWith('/my-tasks') ? `mytasks-${width}` : 'work-board';
                 mkdirSync(resolve(output, '../screenshots'), {recursive: true});
                 writeFileSync(resolve(output, `../screenshots/${name}.png`), Buffer.from(screenshot.data, 'base64'));
                 pages.push({...state, width});
                 if (!state.shell || state.path === '/login' || state.brokenAvatars || state.brokenFrames || state.overflow || (path.startsWith('/work-board/') && !state.frames)) throw new Error('Browser QA failed: ' + JSON.stringify(state));
+                if (reporterQa) {
+                    const regression = await browser.evaluate('window.ticketReporterRegression()');
+                    pages.at(-1).reporterRegression = regression;
+                }
                 if (path.startsWith('/work-board/')) {
                     await browser.evaluate(`document.querySelector('[data-profile-frame-asset*="-motion"]')?.scrollIntoView({block:'center'})`);
                     for (let i = 0; i < 30; i++) {

@@ -8,20 +8,22 @@ import {mountDom} from './helpers/dom.js';
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 
 /** hook ชุดเดียวกับ tickets/landing + components/reporter-card + readonly-preview */
-function reporterMarkup({state = 'waiting', number = 'TK-000001', openOnLoad = false, history = null} = {}) {
+function reporterMarkup({state = 'waiting', number = 'TK-000001', openOnLoad = false, history = null, withImages = false} = {}) {
+    const image = (key) => withImages ? `<img src="/media/fixture/${key}.png" alt="">` : '';
     return `<!doctype html><html><body>
 <div class="ticket-page ticket-landing" data-ticket-reporter>
     <div class="ticket-reporter" data-ticket-reporter-region>
         <section class="ticket-reporter__card" data-state="${state}">
             <h1 id="ticket-reporter-title">${state}</h1>
             <dd data-ticket-number>${number}</dd>
+            ${image('card')}
         </section>
     </div>
     <div class="modal fade ticket-preview" id="ticket-reporter-modal" data-ticket-reporter-modal ${openOnLoad ? 'data-open-on-load' : ''}>
-        <div class="modal-content"><h2 data-ticket-readonly-title>${number}</h2></div>
+        <div class="modal-content"><h2 data-ticket-readonly-title>${number}</h2>${image('modal')}</div>
     </div>
     ${history === null ? '' : `<div class="modal fade ticket-preview" id="ticket-history-modal" data-ticket-reporter-history>
-        <div class="modal-content"><ul class="ticket-history"><li class="ticket-history__item">${history}</li></ul></div>
+        <div class="modal-content"><ul class="ticket-history"><li class="ticket-history__item">${history}${image('history')}</li></ul></div>
     </div>`}
 </div>
 </body></html>`;
@@ -56,6 +58,100 @@ function setup(markup, {html = null} = {}) {
 
     return {...dom, page, shown, requests, replaced, reloads: () => reloads};
 }
+
+const reporterRegions = ['[data-ticket-reporter-region]', '[data-ticket-reporter-modal]', '[data-ticket-reporter-history]'];
+const unchangedReporter = () => reporterMarkup({history: 'TK-000001 รอเจ้าหน้าที่', withImages: true});
+
+test('equal card, modal and history regions keep their elements and images without DOM mutations', () => {
+    const ui = mountDom(unchangedReporter());
+    try {
+        const page = ui.document.querySelector('[data-ticket-reporter]');
+        const regions = reporterRegions.map((selector) => page.querySelector(selector));
+        const images = [...page.querySelectorAll('img')];
+        const observer = new ui.window.MutationObserver(() => {});
+        observer.observe(page, {subtree: true, attributes: true, childList: true, characterData: true});
+        assert.equal(swapReporterRegions(page, unchangedReporter()), 'swapped');
+        assert.deepEqual(reporterRegions.map((selector) => page.querySelector(selector)), regions);
+        assert.deepEqual([...page.querySelectorAll('img')], images);
+        assert.equal(observer.takeRecords().length, 0);
+        observer.disconnect();
+    } finally { ui.cleanup(); }
+});
+
+test('changed card, modal and history regions are replaced once with server content', () => {
+    const ui = mountDom(unchangedReporter());
+    try {
+        const page = ui.document.querySelector('[data-ticket-reporter]');
+        const before = reporterRegions.map((selector) => page.querySelector(selector));
+        assert.equal(swapReporterRegions(page, reporterMarkup({number: 'TK-000002', history: 'TK-000002 รับงานแล้ว', withImages: true})), 'swapped');
+        reporterRegions.forEach((selector, index) => {
+            assert.equal(page.querySelectorAll(selector).length, 1);
+            assert.notEqual(page.querySelector(selector), before[index]);
+            assert.equal(before[index].isConnected, false);
+            assert.match(page.querySelector(selector).textContent, /TK-000002/);
+        });
+        assert.equal(page.querySelectorAll('img').length, 3);
+    } finally { ui.cleanup(); }
+});
+
+for (const selector of reporterRegions) {
+    test(`a current-only ${selector} is removed while unchanged sibling regions survive`, () => {
+        const ui = mountDom(unchangedReporter());
+        try {
+            const page = ui.document.querySelector('[data-ticket-reporter]');
+            const before = reporterRegions.map((key) => page.querySelector(key));
+            const next = new ui.window.DOMParser().parseFromString(unchangedReporter(), 'text/html');
+            next.querySelector(selector).remove();
+            assert.equal(swapReporterRegions(page, next.documentElement.outerHTML), 'swapped');
+            reporterRegions.forEach((key, index) => assert.equal(page.querySelector(key), key === selector ? null : before[index]));
+        } finally { ui.cleanup(); }
+    });
+
+    test(`a replacement-only ${selector} is appended once while unchanged sibling regions survive`, () => {
+        const ui = mountDom(unchangedReporter());
+        try {
+            const page = ui.document.querySelector('[data-ticket-reporter]');
+            page.querySelector(selector).remove();
+            const before = reporterRegions.map((key) => page.querySelector(key));
+            assert.equal(swapReporterRegions(page, unchangedReporter()), 'swapped');
+            assert.equal(page.querySelectorAll(selector).length, 1);
+            assert.equal(page.querySelector(selector).parentElement, page);
+            reporterRegions.forEach((key, index) => {
+                if (key !== selector) assert.equal(page.querySelector(key), before[index]);
+            });
+            const added = page.querySelector(selector);
+            swapReporterRegions(page, unchangedReporter());
+            assert.equal(page.querySelector(selector), added);
+            assert.equal(page.querySelectorAll(selector).length, 1);
+        } finally { ui.cleanup(); }
+    });
+}
+
+test('repeated unchanged realtime refreshes keep the card, both modals, history and every image node', async () => {
+    const ui = setup(unchangedReporter(), {html: unchangedReporter()});
+    try {
+        const page = ui.document.querySelector('[data-ticket-reporter]');
+        const regions = reporterRegions.map((selector) => page.querySelector(selector));
+        const card = page.querySelector('.ticket-reporter__card');
+        const history = page.querySelector('.ticket-history');
+        const images = [...page.querySelectorAll('img')];
+        const mutations = [];
+        const observer = new ui.window.MutationObserver((records) => mutations.push(...records));
+        observer.observe(page, {subtree: true, attributes: true, childList: true, characterData: true});
+        for (let round = 0; round < 8; round++) {
+            ui.document.dispatchEvent(new ui.window.CustomEvent('smartgoal:realtime-notification', {detail: {category: 'ticket'}}));
+            await flush();
+            assert.deepEqual(reporterRegions.map((selector) => page.querySelector(selector)), regions);
+            assert.equal(page.querySelector('.ticket-reporter__card'), card);
+            assert.equal(page.querySelector('.ticket-history'), history);
+            assert.deepEqual([...page.querySelectorAll('img')], images);
+        }
+        assert.equal(ui.requests.length, 8);
+        reporterRegions.forEach((selector) => assert.equal(page.querySelectorAll(selector).length, 1));
+        assert.equal(mutations.length + observer.takeRecords().length, 0);
+        observer.disconnect();
+    } finally { ui.cleanup(); }
+});
 
 test('a deep link opens the read-only modal on load and closing it removes ?ticket from the address', () => {
     const {document, window, shown, replaced, cleanup} = setup(reporterMarkup({openOnLoad: true}));

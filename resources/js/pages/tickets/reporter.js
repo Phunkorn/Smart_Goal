@@ -35,8 +35,9 @@ export function swapReporterRegions(page, html) {
     for (const selector of REGIONS) {
         const current = page.querySelector(selector);
         const replacement = next.querySelector(selector);
-        if (current && replacement && !current.isEqualNode(replacement)) current.replaceWith(doc.importNode(replacement, true));
-        else if (current) current.remove();
+        if (current && replacement) {
+            if (!current.isEqualNode(replacement)) current.replaceWith(doc.importNode(replacement, true));
+        } else if (current) current.remove();
         else if (replacement) page.append(doc.importNode(replacement, true));
     }
 

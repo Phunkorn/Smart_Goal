@@ -1,0 +1,53 @@
+{
+  "filter": "test_the_calendar_plan_management_lists_templates_and_is_private",
+  "php": "8.3.36",
+  "database": "SQLite :memory:",
+  "timezone": "UTC; application business dates Asia/Bangkok",
+  "sharedVendor": true,
+  "results": [
+    {
+      "ref": "644a4e9",
+      "commit": "644a4e9952be6cfa117f1da00d8e11ea8ea05c0d",
+      "frozenUtc": "2026-11-28 20:00:00",
+      "businessDate": "2026-11-29 03:00:00 +07:00",
+      "configurationSha256": "3d2ae80ee044c9d20c942c6b28cb7d6f6f537b811e7931fcc776031573511f9d",
+      "exitCode": 1,
+      "assertionFailed": true,
+      "passed": false,
+      "log": "storage/logs/calendar-644a4e9-sunday.log"
+    },
+    {
+      "ref": "644a4e9",
+      "commit": "644a4e9952be6cfa117f1da00d8e11ea8ea05c0d",
+      "frozenUtc": "2026-11-29 20:00:00",
+      "businessDate": "2026-11-30 03:00:00 +07:00",
+      "configurationSha256": "3d2ae80ee044c9d20c942c6b28cb7d6f6f537b811e7931fcc776031573511f9d",
+      "exitCode": 0,
+      "assertionFailed": false,
+      "passed": true,
+      "log": "storage/logs/calendar-644a4e9-monday.log"
+    },
+    {
+      "ref": "72d0e6e",
+      "commit": "72d0e6e29b1c49ca196094be489029677fecd889",
+      "frozenUtc": "2026-11-28 20:00:00",
+      "businessDate": "2026-11-29 03:00:00 +07:00",
+      "configurationSha256": "3d2ae80ee044c9d20c942c6b28cb7d6f6f537b811e7931fcc776031573511f9d",
+      "exitCode": 1,
+      "assertionFailed": true,
+      "passed": false,
+      "log": "storage/logs/calendar-72d0e6e-sunday.log"
+    },
+    {
+      "ref": "72d0e6e",
+      "commit": "72d0e6e29b1c49ca196094be489029677fecd889",
+      "frozenUtc": "2026-11-29 20:00:00",
+      "businessDate": "2026-11-30 03:00:00 +07:00",
+      "configurationSha256": "3d2ae80ee044c9d20c942c6b28cb7d6f6f537b811e7931fcc776031573511f9d",
+      "exitCode": 0,
+      "assertionFailed": false,
+      "passed": true,
+      "log": "storage/logs/calendar-72d0e6e-monday.log"
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "environment": "Isolated SQLite + PHP development HTTP server; reporter browser QA only, one authenticated account.",
+  "clients": 4,
+  "browserPages": [
+    {
+      "path": "/tickets",
+      "title": "แจ้งปัญหา IT | Smart Goal",
+      "readyState": "complete",
+      "settingsReady": "true",
+      "frameSamples": [],
+      "shell": true,
+      "overflow": false,
+      "avatars": 1,
+      "brokenAvatars": 0,
+      "frames": 0,
+      "brokenFrames": 0,
+      "width": 1440,
+      "reporterRegression": {
+        "rounds": 5,
+        "unchangedDomMutations": 0,
+        "retainedImages": 2,
+        "requests": 6,
+        "detailsModalOpened": true,
+        "deferredRefresh": true
+      }
+    },
+    {
+      "path": "/tickets",
+      "title": "แจ้งปัญหา IT | Smart Goal",
+      "readyState": "complete",
+      "settingsReady": "true",
+      "frameSamples": [],
+      "shell": true,
+      "overflow": false,
+      "avatars": 1,
+      "brokenAvatars": 0,
+      "frames": 0,
+      "brokenFrames": 0,
+      "width": 390,
+      "reporterRegression": {
+        "rounds": 5,
+        "unchangedDomMutations": 0,
+        "retainedImages": 2,
+        "requests": 6,
+        "detailsModalOpened": true,
+        "deferredRefresh": true
+      }
+    }
+  ],
+  "browserExceptions": []
+}

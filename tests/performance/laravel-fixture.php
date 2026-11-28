@@ -36,7 +36,8 @@ if (PHP_SAPI === 'cli' && ($argv[1] ?? '') === 'prepare') {
     $password = password_hash('fixture-password', PASSWORD_BCRYPT, ['cost' => 4]);
     $bytes = file_get_contents(dirname(__DIR__, 2).'/resources/images/profile-frames/static/tech-armor.webp');
     $users = [];
-    for ($i = 0; $i < 25; $i++) {
+    $reporterFixture = getenv('SMARTGOAL_PERF_REPORTER') === '1';
+    for ($i = 0; $i < ($reporterFixture ? 4 : 25); $i++) {
         $user = \App\Models\User::factory()->create([
             'name' => 'Fixture '.str_pad((string) $i, 2, '0', STR_PAD_LEFT),
             'username' => 'fixture'.$i, 'password' => $password,
@@ -55,11 +56,18 @@ if (PHP_SAPI === 'cli' && ($argv[1] ?? '') === 'prepare') {
             'job_topic' => 'Performance fixture '.$i, 'job_priority' => 2, 'job_status' => 2,
             'approval_status' => 'approved', 'job_start_at' => now()->subDay(), 'job_due_at' => now()->addDay(),
         ]);
-        $task->updates()->createMany(array_fill(0, 100, ['user_id' => $user->id, 'is_comment' => true, 'note' => str_repeat('Fixture comment ', 20)]));
+        if (! $reporterFixture) $task->updates()->createMany(array_fill(0, 100, ['user_id' => $user->id, 'is_comment' => true, 'note' => str_repeat('Fixture comment ', 20)]));
         $users[] = ['id' => $user->id, 'username' => $user->username, 'role' => $user->role, 'taskId' => $task->job_id, 'departmentId' => $department->id];
     }
+    if ($reporterFixture) {
+        $reporter = \App\Models\User::findOrFail($users[3]['id']);
+        $photo = \Illuminate\Http\UploadedFile::fake()->image('reporter-fixture.png', 24, 24);
+        app(\App\Services\TicketSubmissionService::class)->submitInternal($reporter, [
+            'description' => 'Reporter regression fixture', 'location_name' => 'Test environment',
+        ], [$photo]);
+    }
     file_put_contents($fixture.'/users.json', json_encode($users));
-    echo "Prepared 25 isolated accounts and 2500 comments.\n";
+    echo 'Prepared '.count($users)." isolated accounts.\n";
     exit;
 }
 

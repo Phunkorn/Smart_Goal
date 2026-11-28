@@ -2,7 +2,9 @@
 
 วันที่ตรวจ: 29 พฤศจิกายน 2026 (Asia/Bangkok) · Repository `Phunkorn/Smart_Goal` · Branch `main`
 
-Reference/HEAD: `644a4e9952be6cfa117f1da00d8e11ea8ea05c0d` ไม่มีการ commit, push หรือ deploy
+Baseline ของ audit เดิม: `644a4e9952be6cfa117f1da00d8e11ea8ea05c0d`
+
+HEAD ณ รอบตรวจ regression: `72d0e6e29b1c49ca196094be489029677fecd889` บน `main` (ผู้ใช้ commit ผลรอบก่อนแล้ว) งานแก้ regression รอบนี้ยังไม่ commit, push หรือ deploy
 
 ## 1. Executive Summary
 
@@ -205,8 +207,86 @@ Browser baseline ใช้ HEAD ปัจจุบัน ณ เวลารั�
 
 ## Final QA
 
-Build ผ่าน; JS 1,604 ผ่านทั้งหมด; PHP 1,943 ผ่าน, 1 skipped (ตรวจ MySQL column width บน SQLite ไม่ได้), 1 failure ปฏิทินเดิมที่บรรทัด 397 ไม่มี failure ใหม่จาก runtime optimization หรือ tests ที่เพิ่ม
+ผลรอบ optimization เดิม: Build ผ่าน; JS 1,604 ผ่านทั้งหมด; PHP 1,943 ผ่าน, 1 skipped (ตรวจ MySQL column width บน SQLite ไม่ได้), 1 failure ปฏิทินที่บรรทัด 397 การยืนยันด้วย clock เดียวกันและผลตรวจ regression ของ `72d0e6e` อยู่ในหัวข้อถัดไป
 
 ตรวจ original media ด้วย `git diff --name-only -- resources/images` ไม่มีการเปลี่ยนแปลง; ตรวจ `git diff --check` ผ่าน งานยังเป็น working-tree diff สำหรับตรวจรับ ไม่มี commit/push/deploy
 
 ตรวจ browser screenshot ของ My Tasks desktop/mobile และ Work Board แล้ว; static/animated frame และ reduced-motion smoke ผ่าน เป็น targeted real-page QA เพิ่มจาก performance fixture ไม่ใช่การยืนยันทุกหน้า/role บน production
+
+## Regression Review — Commit `72d0e6e` บน `main`
+
+### ปัญหาและการแก้
+
+ยืนยันว่า `resources/js/pages/tickets/reporter.js` บรรทัด 38–40 เป็น regression ที่เพิ่มจาก optimization: guard `current && replacement && !current.isEqualNode(replacement)` มี `else if (current) current.remove()` ต่อท้าย เมื่อมี element ทั้งคู่และเหมือนกัน guard แรกจึงเป็น false แล้วตกเข้า remove ทำให้ card/modal/history หาย และการ refresh ครั้งถัดไปอาจ append กลับมาเป็น element ใหม่
+
+แก้ให้ตัดสินการมี element ก่อน แล้วตรวจ equality ภายใน branch ที่มีทั้งคู่:
+
+| current | replacement | การทำงาน |
+|---|---|---|
+| มี | มีและเหมือนกัน | เก็บ DOM เดิม ไม่ mutate |
+| มี | มีและต่างกัน | replace ด้วยข้อมูลจาก server |
+| มี | ไม่มี | remove |
+| ไม่มี | มี | append เพียงครั้งเดียว |
+
+ไฟล์ runtime ที่แก้รอบ regression นี้มีเพียง `reporter.js` ไม่เปลี่ยน UI, workflow, realtime interval, media permission, asset loading, original media หรือ optimization ส่วนอื่น ไม่มี entry/import/dependency ใหม่
+
+### Regression Tests
+
+เพิ่ม 9 tests ใน `tests/js/tickets-reporter.test.js`: equal/changed ครบ card + detail modal + history modal; current-only และ replacement-only แยกทดสอบทั้ง 3 regions โดยต้องเก็บ sibling ที่เหมือนเดิม; refresh ผ่าน realtime event 8 รอบ ต้องมี region อย่างละหนึ่งและรักษา card/history/image node identity พร้อมตรวจ MutationObserver
+
+รันทดสอบชุดเดียวกัน **ก่อนแก้ runtime** บน `72d0e6e`: 21 tests, 13 ผ่าน, **8 ล้ม** (รวม unchanged, missing/added region ที่มี sibling เหมือนเดิม และ realtime refresh) หลังแก้: **21 ผ่านทั้งหมด** จึงมีหลักฐานว่า tests ตรวจจับ regression นี้ได้จริง
+
+### ตรวจ Runtime Diff เพิ่มเติม
+
+ตรวจครบ 11 runtime paths จาก `git diff 644a4e9 72d0e6e -- app public resources` รวม surrounding branches และค้น `isEqualNode`/`else`/`remove` เพิ่ม ไม่พบ destructive fall-through แบบเดียวกันเพิ่มเติมใน diff ที่ตรวจ:
+
+| ไฟล์/กลุ่ม | ผลตรวจ branch |
+|---|---|
+| `tickets/desk.js` | equality guard ไม่มี remove/append else ต่อ จึงข้ามเมื่อเท่ากันได้ตามเจตนา |
+| `task-timeline-renderer.js` | matched nodes อยู่ใน patch branch; remove ใช้ชุด unused/unwanted; empty entry มี branch แยกและไม่ลบเมื่อ markup เท่ากัน |
+| `task-timeline.js` | pending history guard return เฉพาะ task/revision ตรงกัน; revision ใหม่ยัง fetch; finally ล้างเฉพาะ flight ของตน; receipts ยังตรวจ task/tab ก่อน render |
+| `mytasks-task-modal.js` | same-avatar early return อยู่ก่อน fallback; ไม่มี destructive else ต่อจาก equality guard |
+| `realtime-sync.js`, `routine-topbar.js` | guards เฉพาะการเขียนค่าเดิม ไม่มี else ลบ node และไม่เปลี่ยน timer/pending behavior |
+| `RealtimeSyncController.php` | เปลี่ยน relation projection เท่านั้น branch authorization และ response เดิม |
+| `.htaccess`, `profile-appearance.css`, `user-dropdown.blade.php` | cache/compression guards และ topbar wrapper ตาม diff ไม่มี branch ลบ region แบบ reporter; ไม่แก้ไฟล์กลุ่มนี้เพิ่ม |
+
+นี่เป็นผลตรวจ diff ตาม scope ไม่ใช่การรับรองว่าไม่มี bug ชนิดอื่นในทุกระบบ
+
+### ยืนยัน PHP Failure เทียบ `644a4e9` ด้วย Clock เดียวกัน
+
+ใช้ `tests/performance/compare-php-clock.mjs` export source snapshots ของทั้งสอง commit ลง temp โดยไม่ checkout/restore working tree ใช้ vendor ชุดเดียวกัน และ override PSR-4/classmap ของ App/Tests/Database ให้ชี้ source ของ snapshot นั้นจริง ตั้ง APP_BASE_PATH, test APP_KEY, SQLite `:memory:`, storage และ compiled views แยก ไม่มี `.env` production ใน snapshot
+
+PHP 8.3.36 / PHPUnit 11.5.55 / timezone UTC พร้อม business date Asia/Bangkok / phpunit config SHA-256 ตรงกันทั้ง 4 runs: `3d2ae80ee044c9d20c942c6b28cb7d6f6f537b811e7931fcc776031573511f9d` ใช้ manifest ชุดเดียวกันเพราะ assertion นี้ไม่ได้ดาวน์โหลด assets
+
+| เวลาไทยที่ตรึง (ทั้งสอง commit) | `644a4e9` | `72d0e6e` |
+|---|---|---|
+| อาทิตย์ 29 พ.ย. 2026 03:00 (`2026-11-28 20:00:00 UTC`) | ล้ม assertion เดิมที่บรรทัด 397; 6 assertions | ล้ม assertion เดิมที่บรรทัด 397; 6 assertions |
+| จันทร์ 30 พ.ย. 2026 03:00 (`2026-11-29 20:00:00 UTC`) | ผ่าน; 7 assertions | ผ่าน; 7 assertions |
+
+ยืนยันได้ว่า failure ของ `WorkLogRoutineMaterializationTest::test_the_calendar_plan_management_lists_templates_and_is_private` มีอยู่ก่อน optimization และสัมพันธ์กับวันที่ทดสอบ test นี้ไม่ได้ตรึง clock และสร้าง template จ–ศ โดย default ส่วน `WorkLogQueryService::calendarFor()` ตรวจ weekday ตามวันที่จริง ตัว test, controller และ query service ที่เกี่ยวข้องไม่มี diff ระหว่างสอง commit ไม่แก้ logic ปฏิทินหรือแก้ test นี้เพื่อกลบ failure ภายใน scope รอบนี้
+
+หลักฐาน: [clock comparison JSON](bandwidth-regression-php.json); raw logs `storage/logs/calendar-{commit}-{sunday|monday}.log`
+
+### ผลตรวจรอบ Regression
+
+- Build: ผ่าน (Vite 4.86 วินาที)
+- JavaScript ทั้งชุด: **1,613 ผ่าน, 0 ล้ม** (38.56 วินาที)
+- PHP ทั้งชุด: **1,943 ผ่าน, 1 skipped, 1 failure เดิม / 14,333 assertions** (157.20 วินาที)
+- Targeted reporter JS: **21 ผ่าน**
+- Targeted browser QA: **ผ่านทั้ง 1,440 และ 390 px** — refresh ข้อมูลเดิมจริง 5 รอบต่อ viewport, DOM mutations **0**, image elements เดิม **2 ตัว** ยังอยู่, card/detail modal/history อย่างละหนึ่ง เปิด modal ได้และเลื่อน refresh ระหว่างเปิด ก่อน refresh อีกหนึ่งครั้งหลังปิด (6 requests รวม) ไม่มี page overflow หรือ JS exception
+- `git diff --check`: ผ่าน; ไม่มีการเปลี่ยน original media, UI/CSS/Blade, controller, policy หรือ realtime interval ใน patch รอบนี้
+
+เครื่องมือ browser ขยาย fixture/runner เดิมด้วย `--reporter` ใช้ 4 บัญชีจำลองและ authenticated reporter หนึ่งบัญชี, ticket ที่สร้างผ่าน `TicketSubmissionService` และ PNG สังเคราะห์ใน temp ใช้ media permission จริง ไม่ใช้ภาพ production ไม่เพิ่ม endpoint หรือ inline CSS/JS ใน Blade
+
+Browser scenario อยู่ใน `tests/performance/tickets-reporter-scenario.js` โหลดเป็น test instrumentation ก่อนแอป initialize ผ่าน CDP เพื่อสังเกต fetch ที่ reporter bind ไว้ตั้งแต่เริ่ม รอ response body และ Bootstrap shown/hidden events จริงก่อน assert ไม่ใช้ fixed delay เป็นหลักฐานว่า refresh เสร็จแล้ว และไม่เปลี่ยน response/timer ของแอป หลักฐาน: [browser JSON](bandwidth-regression-browser.json), [desktop](screenshots/tickets-reporter-1440.png), [mobile](screenshots/tickets-reporter-390.png)
+
+```powershell
+node --test tests/js/tickets-reporter.test.js
+npm.cmd run build
+npm.cmd test
+php artisan test
+node tests/performance/compare-php-clock.mjs
+node tests/performance/laravel-http.mjs docs/audits/bandwidth-regression-browser.json --browser --browser-only --reporter
+```
+
+ไม่มี commit, push หรือ deploy สำหรับการแก้ regression รอบนี้ และไม่แตะ `.claude/` ของผู้ใช้
