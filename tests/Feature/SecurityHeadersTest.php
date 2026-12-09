@@ -69,6 +69,37 @@ class SecurityHeadersTest extends TestCase
         $this->assertCount(1, $response->headers->all('X-Content-Type-Options'));
     }
 
+    /**
+     * The production rollout target (SECURITY_CSP_REPORT_ONLY=false, SECURITY_HSTS_ENABLED=true,
+     * SECURITY_HSTS_MAX_AGE=300) must hold on every response, including the exception path.
+     */
+    #[DataProvider('responses')]
+    public function test_production_enforcement_target_sends_exactly_one_policy_and_hsts(string $path, int $status): void
+    {
+        $this->app->instance('env', 'production');
+        config(['app.debug' => false, 'security.csp.report_only' => false,
+            'security.hsts.enabled' => true, 'security.hsts.max_age' => 300]);
+
+        $response = $this->getJson('https://localhost'.$path)->assertStatus($status)
+            ->assertHeaderMissing('Content-Security-Policy-Report-Only')
+            ->assertHeader('Strict-Transport-Security', 'max-age=300')
+            ->assertHeader('X-Frame-Options', 'SAMEORIGIN')
+            ->assertHeader('X-Content-Type-Options', 'nosniff');
+
+        foreach (['Content-Security-Policy', 'Strict-Transport-Security', 'X-Frame-Options', 'X-Content-Type-Options'] as $name) {
+            $this->assertCount(1, $response->headers->all(strtolower($name)), $name);
+        }
+        $policy = $response->headers->get('Content-Security-Policy');
+        foreach (["object-src 'none'", "base-uri 'self'", "frame-ancestors 'self'", "form-action 'self'", "script-src-attr 'none'", "'nonce-"] as $required) {
+            $this->assertStringContainsString($required, $policy);
+        }
+        foreach (["'unsafe-inline'", "'unsafe-eval'", '*'] as $forbidden) {
+            $this->assertStringNotContainsString($forbidden, $policy);
+        }
+        $this->assertStringNotContainsString('includeSubDomains', $response->headers->get('Strict-Transport-Security'));
+        $this->assertStringNotContainsString('preload', $response->headers->get('Strict-Transport-Security'));
+    }
+
     public function test_nonce_matches_vite_markup_and_changes_between_requests(): void
     {
         $first = $this->get('/__security/nonce')->assertOk();

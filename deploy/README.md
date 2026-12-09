@@ -1,5 +1,69 @@
 # นำขึ้นเซิร์ฟเวอร์ DirectAdmin
 
+## Security headers — เปิด CSP enforcement และ HSTS (ตรวจ 10 ธันวาคม 2026)
+
+ตรวจจาก commit `5d5845d` ไม่มีการเปลี่ยน middleware, policy, UI หรือ business logic
+รอบนี้เปลี่ยนเฉพาะค่าใน `Smart-Private/.env` บน Production (ยังไม่ได้แก้ .env จริง)
+
+**สาเหตุ:** Production ส่ง `Content-Security-Policy-Report-Only` เพราะ `.env` ตั้ง
+`SECURITY_CSP_REPORT_ONLY=true` ตามขั้น Report-Only เดิม (ค่า default ของ config ก็เป็น true)
+HSTS ไม่ถูกส่งเพราะ `SECURITY_HSTS_ENABLED=false` ส่วน HTTPS detection ทำงานแล้ว:
+Production สร้าง form action/asset URL เป็น `https://` จาก `Request::getScheme()`
+โดยแอปไม่มี `URL::forceScheme`/`forceRootUrl` จึงแปลว่า `$request->isSecure()` เป็น true
+ยังต้องยืนยัน `APP_ENV=production` จาก diagnostics ด้านล่าง เพราะ HSTS ส่งเฉพาะ production
+
+**ผลตรวจใน development (SQLite แยก ไม่ใช้ฐานจริง):** Chrome จริงผ่าน CDP เปิด CSP enforcement
+83 ขั้นตอนครอบคลุม guest/user/admin/viewer และ 390px: login/logout, หน้าหลักทุกเมนู,
+account modals, notification dropdown, task modal + อัปโหลดไฟล์แนบ AJAX, SweetAlert2,
+Smart Ticket reporter auto-refresh (card/modal/history คงอยู่ 5 รอบ), ticket detail/desk,
+ticket photo preview, Social post + image upload, inspection report iframe + print,
+calendar, mobile sidebar, protected image/PDF, global search และ realtime sync
+ไม่มี CSP violation จากโค้ดของแอป และผลทุกขั้นตรงกับการรันแบบ Report-Only ชุดเดียวกัน
+ข้อจำกัดเดียวที่พบ: เปิดไฟล์รูปแนบตรงในแท็บใหม่ Chrome image viewer ใช้ inline style
+ที่ `style-src-attr` บล็อก รูปยังแสดงและย่อพอดีจอ แต่ชิดซ้ายแทนอยู่กลางจอ (ไม่กระทบการใช้งาน)
+PDF viewer ของ Chrome แสดงปกติ
+
+### ขั้นตอนเปิดบน Production
+
+1. สำรอง `Smart-Private/.env` ไว้ก่อน (ไม่ต้อง migrate ฐานข้อมูล)
+2. เข้าสู่ระบบด้วย admin เปิด `/settings?security_headers=1` ต้องได้
+   `environment=production` และ `request.is_secure=true` ถ้าไม่ใช่ ให้หยุดและตรวจ proxy ตามหัวข้อ HSTS ด้านล่าง
+   ห้ามแก้ด้วย `TRUSTED_PROXIES=*`
+3. แก้เฉพาะค่าเหล่านี้ใน `Smart-Private/.env`
+
+   ```env
+   SECURITY_HEADERS_ENABLED=true
+   SECURITY_CSP_REPORT_ONLY=false
+   SECURITY_HSTS_ENABLED=true
+   SECURITY_HSTS_MAX_AGE=300
+   ```
+
+4. ลบไฟล์ `.php` ใน `public_html/bootstrap/cache/` (เก็บ `.gitignore`) เพื่อให้ config cache อ่าน .env ใหม่
+   ถ้ามี SSH ใช้ `php artisan config:clear` แทน
+5. ตรวจ raw headers ด้วย GET ต้องมี `Content-Security-Policy` หนึ่งค่า, ไม่มี Report-Only,
+   และ `Strict-Transport-Security: max-age=300` หนึ่งค่า
+
+   ```sh
+   curl -sS -D - -o /dev/null https://smart-goals.premium-care.in.th/login
+   ```
+
+6. เปิดเว็บด้วย DevTools (Console + Preserve log) ทดสอบงานหลักบน desktop และมือถือ
+   ดู `CSP violation` ใน log ของ `Smart-Private/storage/logs` (disposition=enforce)
+
+### เพิ่ม HSTS max-age
+
+`300` คือช่วงทดลอง (Mozilla Observatory ยังหักคะแนน HSTS จนกว่าจะ ≥ 15768000)
+เมื่อ HTTPS ทุกหน้า/redirect/error ใช้งานได้และไม่มีปัญหา ให้ปรับทีละขั้นแล้วล้าง config cache ทุกครั้ง:
+`86400` (ติดตามอย่างน้อย 1–2 วัน) → `15768000` (6 เดือน) → `31536000` (1 ปี)
+ไม่เปิด `includeSubDomains` และ `preload` เพราะกระทบ subdomain อื่นของ Premium Care
+
+### Rollback
+
+- CSP: `SECURITY_CSP_REPORT_ONLY=true` แล้วล้าง config cache
+- HSTS: ตั้ง `SECURITY_HSTS_MAX_AGE=0` โดยคง `SECURITY_HSTS_ENABLED=true` ไว้ระยะหนึ่ง
+  เพื่อให้ browser ลบค่าที่จำไว้ แล้วจึงปิด (การลบ header เฉย ๆ ไม่ล้างค่าที่ browser จำ)
+- ฉุกเฉิน: `SECURITY_HEADERS_ENABLED=false` หรือคืน `.env` ที่สำรองไว้ แล้วล้าง config cache
+
 ## Security headers — rollout วันที่ 24 พฤศจิกายน 2026
 
 Baseline commit: `f1ea5e056100f7fe25acd16373543e603f2cefbb` (`Update Fix Newfeature Post`).
