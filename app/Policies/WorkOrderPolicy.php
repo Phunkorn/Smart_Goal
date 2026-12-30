@@ -4,8 +4,10 @@ namespace App\Policies;
 
 use App\Models\User;
 use App\Models\WorkOrder;
+use App\Models\WorkOrderList;
 use App\Support\DepartmentTaskVisibility;
 use App\Support\TaskParticipation;
+use Illuminate\Support\Facades\Gate;
 
 /**
  * รวม authorization logic ของ WorkOrder ที่แต่เดิมกระจายอยู่เป็น
@@ -196,6 +198,26 @@ class WorkOrderPolicy
         }
 
         return $this->isTaskEditor($workOrder, $user);
+    }
+
+    /**
+     * ย้ายงานแม่ไปอีกโปรเจกต์ (ลากชื่องานบนบอร์ด)
+     *
+     * การย้ายเปลี่ยนเนื้อหาของโปรเจกต์ทั้งต้นทางและปลายทาง จึงต้องแก้ไขงานใบนั้นได้
+     * และจัดการทั้งสองโปรเจกต์ได้ (เจ้าของโปรเจกต์หรือ admin) งานย่อยย้ายตามงานแม่เท่านั้น
+     * $target เป็น null เมื่อหน้าจอถามแค่ว่างานใบนี้ลากออกจากโปรเจกต์ของมันได้หรือไม่
+     */
+    public function moveToProject(User $user, WorkOrder $workOrder, ?WorkOrderList $target = null): bool
+    {
+        if ($workOrder->parent_job_id !== null || ! $this->update($user, $workOrder)) {
+            return false;
+        }
+
+        $lists = Gate::forUser($user);
+        $source = $workOrder->taskList;
+
+        return ($source === null || $lists->allows('manage', $source))
+            && ($target === null || $lists->allows('manage', $target));
     }
 
     /**

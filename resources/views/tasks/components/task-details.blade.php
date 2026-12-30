@@ -28,7 +28,7 @@
 
 <div class="board-task-details" data-task-details data-work-order-id="{{ $task->job_id }}">
     {{--
-        ช่องชื่องานนี้เป็นที่จับสำหรับลากเลื่อนลำดับงานภายในโปรเจกต์ (pages/mytasks/task-reorder.js)
+        ช่องชื่องานนี้เป็นที่จับสำหรับลากเลื่อนลำดับ หรือลากย้ายงานไปอีกโปรเจกต์ (pages/mytasks/task-reorder.js)
         ไม่มีไอคอนจับแยก — กดเมาส์ค้างที่ชื่องานแล้วลากได้เลย คลิกปกติยังกางงานย่อยเหมือนเดิม
     --}}
     <div class="board-task-details__heading" data-task-reorder-handle>

@@ -12,7 +12,7 @@
 }
 
 /*
- * ลากชื่องานเพื่อเลื่อนลำดับภายในโปรเจกต์ (pages/mytasks/task-reorder.js)
+ * ลากชื่องานเพื่อเลื่อนลำดับ หรือย้ายไปอีกโปรเจกต์ (pages/mytasks/task-reorder.js)
  *
  * ไม่มีไอคอนจับ ช่องชื่องานทั้งช่องคือที่จับ ระหว่างลากแถวที่ถูกยกจะเด่นขึ้นมาเล็กน้อย
  * และทั้งบอร์ดเลิกเลือกข้อความ ไม่งั้นการลากผ่านหลายแถวจะไปคลุมข้อความแทนการย้ายแถว
@@ -68,9 +68,24 @@
 }
 
 .my-tasks-page .board-task-reorder-hint.is-up > i,
-.my-tasks-page .board-task-reorder-hint.is-down > i {
+.my-tasks-page .board-task-reorder-hint.is-down > i,
+.my-tasks-page .board-task-reorder-hint.is-move > i {
     background: var(--sg-blue-soft);
     color: var(--sg-blue);
+}
+
+.my-tasks-page .board-task-reorder-hint.is-denied > i {
+    background: var(--sg-red-soft);
+    color: var(--sg-red);
+}
+
+.my-tasks-page .board-reference-row.is-moving-project {
+    opacity: .45;
+}
+
+.my-tasks-page [data-project-header].is-move-denied {
+    outline: 2px dashed var(--sg-faint);
+    outline-offset: -2px;
 }
 
 .my-tasks-page .board-task-reorder-hint > span {
@@ -608,6 +623,7 @@
     background: #f2f7ff;
 }
 
+.my-tasks-page [data-project-header].is-move-target,
 .my-tasks-page [data-project-header].is-detail-drop-target {
     box-shadow: inset 0 0 0 2px var(--project-accent);
 }

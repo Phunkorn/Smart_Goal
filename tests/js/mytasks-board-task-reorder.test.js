@@ -354,3 +354,109 @@ test('the task name itself is the drag handle and the grip icon and menu are gon
     assert.match(css, /\.board-task-reorder-hint\s*\{[^}]*position:\s*fixed/s);
     assert.match(css, /\.board-task-reorder-hint\.is-up > i,[^{]*\{[^}]*var\(--sg-blue\)/s);
 });
+
+// --- ลากข้ามโปรเจกต์ ---
+
+const moveHtml = ({targetAllowed = true} = {}) => `
+    <meta name="csrf-token" content="token">
+    ${boardHtml()
+        .replace('<header data-project-header data-project-key="project-1"></header>', '<header data-project-header data-project-key="project-1" data-project-name="Alpha" data-move-list-id="1"></header>')
+        .replace('<header data-project-header data-project-key="project-2"></header>', `<header data-project-header data-project-key="project-2" data-project-name="Beta"${targetAllowed ? ' data-move-list-id="2"' : ''}></header>`)
+        .replaceAll('data-board-task data-task-id="1"', 'data-board-task data-move-url="/my-tasks/1/project" data-task-id="1"')}`;
+
+/* หัวโปรเจกต์แรกอยู่ที่ 40px หัวที่สองอยู่ที่ 600px แถวของโปรเจกต์ที่สองเริ่มที่ 640px */
+const mountMove = async (options = {}, respond = async () => ({ok: true, json: async () => ({message: 'ย้ายแล้ว'})})) => {
+    const dom = new JSDOM(moveHtml(options), {url: 'http://localhost/my-tasks?view=board'});
+    const module = await loadModule();
+    const board = dom.window.document.querySelector('[data-project-board]');
+    stubLayout(board);
+    board.querySelectorAll('[data-project-header]').forEach((header, index) => {
+        header.getBoundingClientRect = () => ({top: index ? 600 : 40, height: 40});
+    });
+    rowOf(board, 'Other project').getBoundingClientRect = () => ({top: 640, height: 60});
+    const requests = [];
+    dom.window.fetch = async (url, init) => {
+        requests.push({url, init});
+        return respond();
+    };
+    let reloads = 0;
+    module.initTaskReorder(board, dom.window, {reload: () => reloads++});
+    const header = (key) => board.querySelector(`[data-project-header][data-project-key="${key}"]`);
+    return {dom, board, requests, header, reloads: () => reloads};
+};
+
+const settle = (dom) => new Promise((resolve) => dom.window.setTimeout(resolve, 700));
+
+test('dropping a task on another project saves the move and reloads at the drop position', async () => {
+    const {dom, board, requests, header, reloads} = await mountMove();
+
+    drag(dom, titleOf(board, 'A'), 645, {release: false});
+    assert.ok(header('project-2').classList.contains('is-move-target'));
+    // แถวรออยู่ที่เดิมจนกว่า server จะตอบ ไม่ถูกย้ายไปใต้หัวโปรเจกต์อื่นก่อน
+    assert.deepEqual(order(board, 'project-1').slice(0, 3), ['A', 'B', 'C']);
+    assert.equal(dom.window.document.querySelector('[data-task-reorder-hint] strong').textContent, 'ย้ายไป Beta');
+
+    pointer(dom, dom.window, 'pointerup', 645);
+    await settle(dom);
+
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].url, '/my-tasks/1/project');
+    assert.equal(requests[0].init.method, 'PATCH');
+    assert.equal(requests[0].init.headers['X-CSRF-TOKEN'], 'token');
+    assert.deepEqual(JSON.parse(requests[0].init.body), {work_order_list_id: 2});
+    assert.equal(reloads(), 1);
+    assert.equal(header('project-2').classList.contains('is-move-target'), false);
+    assert.deepEqual(
+        JSON.parse(dom.window.localStorage.getItem('smartgoal:board-task-order:/my-tasks'))['project-2'],
+        ['1', '6'],
+    );
+    assert.deepEqual(JSON.parse(dom.window.sessionStorage.getItem('smartgoal:board-expanded-projects:/my-tasks')), ['project-2']);
+});
+
+test('dragging back into its own project returns to plain reordering', async () => {
+    const {dom, board, requests, header} = await mountMove();
+
+    drag(dom, titleOf(board, 'A'), 645, {release: false});
+    pointer(dom, dom.window, 'pointermove', 190);
+    assert.equal(header('project-2').classList.contains('is-move-target'), false);
+    pointer(dom, dom.window, 'pointerup', 190);
+
+    assert.deepEqual(order(board, 'project-1').slice(0, 3), ['B', 'A', 'C']);
+    assert.equal(requests.length, 0);
+});
+
+test('a project the user cannot manage refuses the drop', async () => {
+    const {dom, board, requests, header} = await mountMove({targetAllowed: false});
+
+    drag(dom, titleOf(board, 'A'), 645, {release: false});
+    assert.ok(header('project-2').classList.contains('is-move-denied'));
+    pointer(dom, dom.window, 'pointerup', 645);
+
+    assert.equal(requests.length, 0);
+    assert.equal(header('project-2').classList.contains('is-move-denied'), false);
+    assert.deepEqual(order(board, 'project-1').slice(0, 3), ['A', 'B', 'C']);
+});
+
+test('Escape over another project cancels the move', async () => {
+    const {dom, board, requests, header} = await mountMove();
+
+    drag(dom, titleOf(board, 'A'), 645, {release: false});
+    dom.window.document.dispatchEvent(new dom.window.KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}));
+    pointer(dom, dom.window, 'pointerup', 645);
+
+    assert.equal(requests.length, 0);
+    assert.equal(header('project-2').classList.contains('is-move-target'), false);
+});
+
+test('a refused request leaves the task where it was', async () => {
+    const {dom, board, reloads} = await mountMove({}, async () => ({ok: false, json: async () => ({message: 'ไม่มีสิทธิ์'})}));
+
+    drag(dom, titleOf(board, 'A'), 645);
+    await settle(dom);
+
+    assert.equal(reloads(), 0);
+    assert.equal(dom.window.document.querySelector('[data-toast]').textContent, 'ไม่มีสิทธิ์');
+    assert.equal(rowOf(board, 'A').classList.contains('is-moving-project'), false);
+    assert.equal(board.dataset.taskMoving, undefined);
+    assert.deepEqual(order(board, 'project-1').slice(0, 3), ['A', 'B', 'C']);
+});

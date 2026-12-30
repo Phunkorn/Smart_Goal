@@ -46,6 +46,7 @@ use App\Http\Controllers\WorkLogAttachmentController;
 use App\Http\Controllers\WorkLogCategoryController;
 use App\Http\Controllers\WorkLogController;
 use App\Http\Controllers\WorkLogTemplateController;
+use App\Http\Controllers\WorkOrderProjectController;
 use App\Http\Controllers\WorkOrderShareController;
 use App\Http\Controllers\WorkOrderShareRequestController;
 use App\Http\Controllers\WorkOrderSubtaskController;
@@ -554,6 +555,10 @@ Route::middleware(['auth', 'active', 'password.changed'])->group(function () {
 
     Route::post('/my-tasks/new-task', [MyTaskController::class, 'store'])
         ->name('mytasks.create');
+
+    Route::patch('/my-tasks/{workOrder}/project', [WorkOrderProjectController::class, 'update'])
+        ->middleware('role:admin,user')
+        ->name('mytasks.project.update');
 
     Route::post('/my-tasks/{workOrder}/details', [WorkOrderSubtaskController::class, 'store'])
         ->middleware('role:admin,user')
